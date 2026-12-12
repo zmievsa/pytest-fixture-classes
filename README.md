@@ -184,6 +184,73 @@ Fixture classes fully support async `__call__` methods. Simply define `__call__`
 
 Note: Async fixtures require `pytest-asyncio` or another async pytest plugin to be installed.
 
+### Cleaning up resources created by a factory
+
+Use `@fixture_call` on a generator `__call__` when each call creates a resource
+that needs cleanup. Yield exactly one value, then put the cleanup after `yield`.
+
+```python
+from sqlite3 import Connection, connect
+from typing import Iterator
+
+from pytest_fixture_classes import fixture_call, fixture_class
+
+
+@fixture_class(name="make_connection")
+class MakeConnection:
+    @fixture_call
+    def __call__(self, database: str = ":memory:") -> Iterator[Connection]:
+        connection = connect(database)
+        yield connection
+        connection.close()
+
+
+def test_database(make_connection: MakeConnection) -> None:
+    first = make_connection()
+    second = make_connection()
+    assert first.execute("SELECT 1").fetchone() == (1,)
+    assert first is not second
+```
+
+The type checker infers `Connection` for both calls. Both connections stay open
+until the fixture scope ends, even if the test fails. The second connection
+closes first. Each successful setup gets its own cleanup. If one cleanup raises,
+the remaining cleanups still run.
+
+Only decorated instance methods get this behavior. Leave off `@fixture_call` to
+return a generator that the caller can iterate over. For a resource shared by
+the entire factory, declare a regular pytest yield fixture as a field instead.
+
+#### Async cleanup
+
+Install `pytest-asyncio` for async generator factories. Both strict and auto
+modes work. Use `AsyncIterator[T]` and await the call.
+
+```python
+from typing import AsyncIterator
+
+from httpx import AsyncClient
+from pytest_fixture_classes import fixture_call, fixture_class
+
+
+@fixture_class(name="make_client")
+class MakeClient:
+    @fixture_call
+    async def __call__(self, url: str) -> AsyncIterator[AsyncClient]:
+        async with AsyncClient(base_url=url) as client:
+            yield client
+```
+
+Concurrent calls clean up in reverse order of reaching `yield`. Each call runs
+setup and cleanup in its own copy of the caller's context, so changes to
+context variables stay local to that call.
+
+The factory and the test must run on the same event loop. For a module-scoped
+factory, use `@fixture_class(name="make_client", scope="module", loop_scope="module")`
+and mark its tests with `@pytest.mark.asyncio(loop_scope="module")`.
+Explicit `loop_scope` requires pytest-asyncio 0.24 or newer. Calling the factory
+on a different loop raises an error before setup starts.
+
 ## Implementation details
 
 * The fixture_class decorator turns your class into a frozen dataclass with slots so you won't be able to add new attributes to it after definiton. You can, however, define any methods you like except `__init__`.
