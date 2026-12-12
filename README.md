@@ -218,6 +218,11 @@ Use `make hooks` to install the optional prek Git hooks.
 | `make check-latest` | Test updated dependencies in a temporary copy, leaving the lockfile unchanged. |
 | `make build` | Create the source archive and wheel in `dist/`. |
 
+GitHub Actions runs CI for pushes and pull requests targeting `main`. Linux
+runs the full Python matrix, compatibility checks, coverage, lint and build.
+Windows and macOS run the tests and type checks on Python 3.11. Dependency
+upgrade checks run only when you invoke `make check-latest`.
+
 To check a single interpreter, run `uv run --locked tox run -e py3.11`.
 The full matrix combines branch coverage across all environments, including
 the minimum pytest version without pytest-asyncio and an older pytest-asyncio
