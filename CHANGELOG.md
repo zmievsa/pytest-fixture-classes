@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 (2026-12-12)
 
 - Python 3.11 is now the minimum supported version. The test matrix covers
   Python 3.11 through 3.15. Python 3.7–3.10 users can stay on 1.1.0.

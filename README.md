@@ -6,15 +6,18 @@ No mypy plugins required!
 
 ## Installation
 
-The current development version requires Python 3.11 or newer. Python 3.7–3.10
+Version 2.0 requires Python 3.11 or newer. Python 3.7–3.10
 users can keep using [1.1.0](https://pypi.org/project/pytest-fixture-classes/1.1.0/).
 
 ```sh
 uv add --dev pytest-fixture-classes
 ```
 
-For async generator factories, install `pytest-asyncio` as well. The development
-version includes an `asyncio` extra for this dependency.
+For async generator factories, use the `asyncio` extra to install `pytest-asyncio`.
+
+```sh
+uv add --dev 'pytest-fixture-classes[asyncio]'
+```
 
 ## Usage
 
