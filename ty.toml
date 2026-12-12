@@ -1,0 +1,17 @@
+[environment]
+root = ["."]
+python-platform = "all"
+
+[analysis]
+respect-type-ignore-comments = false
+strict-literal-narrowing = true
+
+[rules]
+blanket-ignore-comment = "error"
+division-by-zero = "error"
+missing-override-decorator = "error"
+missing-type-argument = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+unsupported-dynamic-base = "error"

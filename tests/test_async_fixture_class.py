@@ -1,4 +1,5 @@
 import asyncio
+
 import pytest
 
 from pytest_fixture_classes import fixture_class
@@ -12,6 +13,7 @@ def sync_fixture() -> int:
 @fixture_class(name="async_factory")
 class AsyncFactory:
     """Async factory fixture"""
+
     sync_fixture: int
 
     async def __call__(self, multiplier: int) -> int:

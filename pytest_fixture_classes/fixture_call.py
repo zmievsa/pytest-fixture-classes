@@ -2,20 +2,11 @@
 
 import asyncio
 import inspect
-from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from contextvars import copy_context
 from functools import wraps
-from typing import (
-    AsyncContextManager,
-    AsyncIterator,
-    Callable,
-    Coroutine,
-    Iterator,
-    TypeVar,
-    overload,
-)
-
-from typing_extensions import Concatenate, ParamSpec
+from typing import Concatenate, ParamSpec, TypeVar, overload
 
 P = ParamSpec("P")
 OwnerT = TypeVar("OwnerT")
@@ -27,7 +18,7 @@ class _AsyncStack(AsyncExitStack):
         super().__init__()
         self.loop = asyncio.get_running_loop()
 
-    async def enter(self, manager: AsyncContextManager[ValueT]) -> ValueT:
+    async def enter(self, manager: AbstractAsyncContextManager[ValueT]) -> ValueT:
         if asyncio.get_running_loop() is not self.loop:
             raise RuntimeError(
                 "The test and the fixture must use the same event loop. "
@@ -89,11 +80,11 @@ def fixture_call(
         @wraps(fn)
         async def async_call(self: OwnerT, *args: P.args, **kwargs: P.kwargs) -> object:
             stack = getattr(self, "_fixture_stack", None)
-            if not isinstance(stack, _AsyncStack):
-                raise RuntimeError("@fixture_call requires an active async fixture")
-            return await stack.enter(async_manager(self, *args, **kwargs))
+            if isinstance(stack, _AsyncStack):
+                return await stack.enter(async_manager(self, *args, **kwargs))
+            raise RuntimeError("@fixture_call requires an active async fixture")
 
-        setattr(async_call, "__fixture_call__", True)
+        vars(async_call)["__fixture_call__"] = True
         return async_call
 
     if inspect.isgeneratorfunction(fn):
@@ -102,16 +93,16 @@ def fixture_call(
         @wraps(fn)
         def call(self: OwnerT, *args: P.args, **kwargs: P.kwargs) -> object:
             stack = getattr(self, "_fixture_stack", None)
-            if not isinstance(stack, ExitStack):
-                raise RuntimeError("@fixture_call requires an active fixture")
-            context = copy_context()
-            resource = manager(self, *args, **kwargs)
-            value = context.run(resource.__enter__)
-            # Resume every generator normally, even if a later cleanup failed.
-            stack.callback(context.run, resource.__exit__, None, None, None)
-            return value
+            if isinstance(stack, ExitStack):
+                context = copy_context()
+                resource = manager(self, *args, **kwargs)
+                value = context.run(resource.__enter__)
+                # Resume every generator normally, even if a later cleanup failed.
+                stack.callback(context.run, resource.__exit__, None, None, None)
+                return value
+            raise RuntimeError("@fixture_call requires an active fixture")
 
-        setattr(call, "__fixture_call__", True)
+        vars(call)["__fixture_call__"] = True
         return call
 
     raise TypeError("@fixture_call requires a generator or async generator method")

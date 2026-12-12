@@ -1,16 +1,17 @@
 """Run failing tests in isolated pytest sessions to check teardown reports."""
 
-import inspect
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
-import pytest_asyncio
+
+from pytest_fixture_classes import fixture_call, fixture_class
 
 pytest_plugins = ["pytester"]
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize(
-    "name, message",
+    ("name", "message"),
     [("extra", "generator didn't stop"), ("bad", "ValueError: broken cleanup")],
 )
 def test__teardown__test_and_cleanup_fail__still_closes_earlier_calls(
@@ -60,47 +61,34 @@ def test__teardown__test_and_cleanup_fail__still_closes_earlier_calls(
     assert message in result.stdout.str()
 
 
-def test__async_module_factory__shared_loop__closes_at_module_end(
-    pytester: pytest.Pytester,
+@pytest.fixture(scope="module")
+def opened() -> list[str]:
+    return []
+
+
+@pytest.fixture(scope="module")
+def closed(opened: list[str]) -> Iterator[list[str]]:
+    log: list[str] = []
+    yield log
+    assert log == list(reversed(opened))
+
+
+@fixture_class(name="make", scope="module", loop_scope="module")
+class Make:
+    closed: list[str]
+    opened: list[str]
+
+    @fixture_call
+    async def __call__(self, name: str) -> AsyncIterator[str]:
+        self.opened.append(name)
+        yield name
+        self.closed.append(name)
+
+
+@pytest.mark.asyncio(loop_scope="module")
+@pytest.mark.parametrize("name", ["a", "b"])
+async def test__async_module_factory__shared_loop__closes_at_module_end(
+    make: Make, name: str, closed: list[str]
 ) -> None:
-    if "loop_scope" not in inspect.signature(pytest_asyncio.fixture).parameters:
-        with pytest.raises(TypeError, match="loop_scope requires pytest-asyncio"):
-            from pytest_fixture_classes import fixture_class, fixture_call
-
-            @fixture_class(scope="module", loop_scope="module")
-            class Make:
-                @fixture_call
-                async def __call__(self):
-                    yield 1
-
-        return
-
-    pytester.makepyfile(
-        """
-        import pytest
-        from pytest_fixture_classes import fixture_class, fixture_call
-
-        @pytest.fixture(scope="module")
-        def closed():
-            log = []
-            yield log
-            assert log == ["b", "a"]
-
-        @fixture_class(name="make", scope="module", loop_scope="module")
-        class Make:
-            closed: list
-
-            @fixture_call
-            async def __call__(self, name):
-                yield name
-                self.closed.append(name)
-
-        @pytest.mark.asyncio(loop_scope="module")
-        @pytest.mark.parametrize("name", ["a", "b"])
-        async def test_open(make, name, closed):
-            assert await make(name) == name
-            assert not closed
-    """
-    )
-    result = pytester.runpytest_subprocess("--asyncio-mode=strict")
-    result.assert_outcomes(passed=2)
+    assert await make(name) == name
+    assert not closed

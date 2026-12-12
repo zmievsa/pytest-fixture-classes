@@ -1,0 +1,34 @@
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-added-large-files
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: uv-lock
+        name: Check uv.lock
+        language: system
+        entry: uv lock --check
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+      - id: ruff-check
+        name: Ruff lint
+        language: system
+        entry: uv run --locked ruff check --fix --exit-non-zero-on-fix
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: Ruff format
+        language: system
+        entry: uv run --locked ruff format
+        types_or: [python, pyi]
+
+  - repo: https://github.com/igorshubovych/markdownlint-cli
+    rev: v0.50.1
+    hooks:
+      - id: markdownlint
+        args: [--disable, MD013, --]

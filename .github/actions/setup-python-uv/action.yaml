@@ -1,0 +1,16 @@
+name: Set up Python and uv
+description: Install uv and a managed interpreter for this job
+inputs:
+  python-version:
+    description: Python version to install
+    default: "3.11"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        version: "0.13.15"
+        python-version: ${{ inputs.python-version }}
+        cache-dependency-glob: uv.lock
+    - run: uv python install
+      shell: bash

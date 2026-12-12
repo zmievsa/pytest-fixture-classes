@@ -1,21 +1,30 @@
 # Pytest Fixture Classes
 
-Typed [factory fixtures](https://docs.pytest.org/en/6.2.x/fixture.html#factories-as-fixtures) that work well with dependency injection, autocompletetion, type checkers, and language servers.
+Typed [factory fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html#factories-as-fixtures) that work well with dependency injection, autocompletion, type checkers, and language servers.
 
 No mypy plugins required!
 
 ## Installation
 
-`pip install pytest-fixture-classes`
+The current development version requires Python 3.11 or newer. Python 3.7–3.10
+users can keep using [1.1.0](https://pypi.org/project/pytest-fixture-classes/1.1.0/).
+
+```sh
+uv add --dev pytest-fixture-classes
+```
+
+For async generator factories, install `pytest-asyncio` as well. The development
+version includes an `asyncio` extra for this dependency.
 
 ## Usage
 
 ### Quickstart
 
-Here's a factory fixture from [pytest's documentation](https://docs.pytest.org/en/6.2.x/fixture.html#factories-as-fixtures):
+Here's a factory fixture from [pytest's documentation](https://docs.pytest.org/en/stable/how-to/fixtures.html#factories-as-fixtures):
 
 ```python
-from typing import Any
+from collections.abc import Callable
+
 import pytest
 
 
@@ -25,29 +34,31 @@ def orders() -> list[str]:
 
 
 @pytest.fixture
-def make_customer_record(orders: list[str]) -> Callable[str, dict[str, Any]]:
-    def _make_customer_record(name):
+def make_customer_record(orders: list[str]) -> Callable[[str], dict[str, str | list[str]]]:
+    def _make_customer_record(name: str) -> dict[str, str | list[str]]:
         return {"name": name, "orders": orders}
 
     return _make_customer_record
 
 
-def test_customer_records(make_customer_record: Callable[str, dict[str, Any]]):
+def test_customer_records(make_customer_record: Callable[[str], dict[str, str | list[str]]]):
     customer_1 = make_customer_record("Lisa")
     customer_2 = make_customer_record("Mike")
     customer_3 = make_customer_record("Meredith")
+    assert customer_1["orders"] == customer_2["orders"] == customer_3["orders"] == ["order1", "order2"]
 ```
 
 And here's the same factory implemented using fixture classes:
 
 ```python
-from pytest_fixture_classes import fixture_class
-from typing import Any
+
 import pytest
+
+from pytest_fixture_classes import fixture_class
 
 
 @pytest.fixture()
-def orders():
+def orders() -> list[str]:
     return ["order1", "order2"]
 
 
@@ -55,134 +66,62 @@ def orders():
 class MakeCustomerRecord:
     orders: list[str]
 
-    def __call__(self, name: str) -> dict[str, Any]:
-        return {"name": name, "orders": orders}
+    def __call__(self, name: str) -> dict[str, str | list[str]]:
+        return {"name": name, "orders": self.orders}
 
 
 def test_customer_records(make_customer_record: MakeCustomerRecord):
     customer_1 = make_customer_record("Lisa")
     customer_2 = make_customer_record("Mike")
     customer_3 = make_customer_record("Meredith")
+    assert customer_1["orders"] == customer_2["orders"] == customer_3["orders"] == ["order1", "order2"]
 ```
 
 You can, of course, add any methods you like into the class but I prefer to keep it a simple callable.
 
 ### Rationale
 
-If we want factory fixtures that automatically make use of pytest's dependency injection, we are essentially giving up any IDE/typechecker/language server support because such fixtures cannot be properly typehinted because they are returning a callable, not a value. And python is still pretty new to typehinting callables.
+The function version repeats the factory signature in every test. With a
+fixture class, annotate the parameter once with the class name. Editors can
+navigate to `__call__`, suggest its arguments and show the return type.
+Type checkers can flag outdated calls when the signature changes.
 
-So we can't use ctrl + click, we don't get any autocompletion, and mypy/pyright won't warn us when we are using the factory incorrectly. Additionally, any changes to the factory's interface will require us to search for its usages by hand and fix every single one.
+### Dependencies and call arguments
 
-Fixture classes solve all of the problems I mentioned:
-
-* Autocompletion out of the box
-* Return type of the fixture will automatically be inferred by pyright/mypy
-* When the interface of the fixture changes or when you use it incorrectly, your type checker will warn you
-* Search all references and show definition (ctrl + click) also works out of the box
-
-### Usage scenario
-
-Let's say that we have a few pre-existing fixtures: `db_connection`, `http_session`, and `current_user`. Now we would like to write a new fixture that can create arbitrary users based on `name`, `age`, and `height` arguments. We want our new fixture, `create_user`, to automatically get our old fixtures using dependency injection. Let's see what such a fixture will look like:
+Declare shared pytest fixtures as fields. Put the arguments that vary from
+call to call on `__call__`. Here each test gets a fresh list and can create
+several users without repeating the dependency or the factory signature.
 
 ```python
 import pytest
-import requests
 
-@pytest.fixture
-def db_connection() -> dict[str, str]:
-    ...
-
-@pytest.fixture
-def http_session() -> requests.Session:
-    ...
-
-
-@pytest.fixture
-def current_user() -> requests.Session:
-    ...
-
-
-@pytest.fixture
-async def create_user(
-    db_connection: dict[str, str],
-    http_session: requests.Session,
-    current_user: requests.Session,
-) -> Callable[[str, int, int], dict[str, str | int | bool]]:
-    async def inner(name: str, age: int, height: int):
-        user = {...}
-        self.db_connection.execute(...)
-        if self.current_user[...] is not None:
-            self.http_session.post(...)
-        
-        return user
-
-    return inner
-
-def test_my_code(create_user: Callable[[str, int str], dict[str, str | int | bool]]):
-    johny = create_user("Johny", 27, 183)
-    michael = create_user("Michael", 43, 165)
-    loretta = create_user("Loretta", 31, 172)
-
-    # Some testing code below
-    ...
-
-```
-
-See how ugly and vague the typehints for create_user are? Also, see how we duplicate the return type and argument information? Additionally, if you had thousands of tests and if `test_my_code` with `create_user` were in different files, you would have to use plaintext search to find the definition of the fixture if you wanted to see how to use it. Not too nice.
-
-Now let's rewrite this code to solve all of the problems I mentioned:
-
-```python
 from pytest_fixture_classes import fixture_class
-from collections.abc import Mapping
-import requests
-import pytest
 
 
 @pytest.fixture
-def db_connection() -> dict[str, str]:
-    ...
-
-
-@pytest.fixture
-def http_session() -> requests.Session:
-    ...
-
-
-@pytest.fixture
-def current_user() -> Mapping[str, str | int | bool]:
-    ...
+def users() -> list[str]:
+    return []
 
 
 @fixture_class(name="create_user")
 class CreateUser:
-    db_connection: Mapping[str, str]
-    http_session: requests.Session
-    current_user: Mapping[str, str | int | bool]
+    users: list[str]
 
-    def __call__(self, name: str, age: int, height: int) -> dict[str, str | int | bool]:
-        user = {...}
-        self.db_connection.execute(...)
-        if self.current_user[...] is not None:
-            self.http_session.post(...)
-        
-        return user
+    def __call__(self, name: str, *, admin: bool = False) -> dict[str, str | bool]:
+        self.users.append(name)
+        return {"name": name, "admin": admin}
 
 
-def test_my_code(create_user: CreateUser):
-    johny = create_user("Johny", 27, 183)
-    michael = create_user("Michael", 43, 165)
-    loretta = create_user("Loretta", 31, 172)
-
-    # Some testing code below
-    ...
+def test_users(create_user: CreateUser, users: list[str]) -> None:
+    assert create_user("Lisa", admin=True)["admin"] is True
+    assert create_user("Mike")["admin"] is False
+    assert users == ["Lisa", "Mike"]
 ```
 
 ### Async Support
 
-Fixture classes fully support async `__call__` methods. Simply define `__call__` as `async def` and use `await` when calling the fixture:
-
-Note: Async fixtures require `pytest-asyncio` or another async pytest plugin to be installed.
+Define `__call__` with `async def` and await the factory in your test. Use
+`pytest-asyncio` or another async pytest plugin to run the test.
 
 ### Cleaning up resources created by a factory
 
@@ -190,8 +129,8 @@ Use `@fixture_call` on a generator `__call__` when each call creates a resource
 that needs cleanup. Yield exactly one value, then put the cleanup after `yield`.
 
 ```python
+from collections.abc import Iterator
 from sqlite3 import Connection, connect
-from typing import Iterator
 
 from pytest_fixture_classes import fixture_call, fixture_class
 
@@ -224,12 +163,14 @@ the entire factory, declare a regular pytest yield fixture as a field instead.
 #### Async cleanup
 
 Install `pytest-asyncio` for async generator factories. Both strict and auto
-modes work. Use `AsyncIterator[T]` and await the call.
+modes work. Use `AsyncIterator[T]` and await the call. This example uses HTTPX.
 
 ```python
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
+import pytest
 from httpx import AsyncClient
+
 from pytest_fixture_classes import fixture_call, fixture_class
 
 
@@ -239,6 +180,12 @@ class MakeClient:
     async def __call__(self, url: str) -> AsyncIterator[AsyncClient]:
         async with AsyncClient(base_url=url) as client:
             yield client
+
+
+@pytest.mark.asyncio
+async def test_client(make_client: MakeClient) -> None:
+    client = await make_client("https://example.org")
+    assert not client.is_closed
 ```
 
 Concurrent calls clean up in reverse order of reaching `yield`. Each call runs
@@ -253,4 +200,32 @@ on a different loop raises an error before setup starts.
 
 ## Implementation details
 
-* The fixture_class decorator turns your class into a frozen dataclass with slots so you won't be able to add new attributes to it after definiton. You can, however, define any methods you like except `__init__`.
+* The fixture_class decorator turns your class into a frozen dataclass with slots so you won't be able to add new attributes to it after definition. You can, however, define any methods you like except `__init__`.
+
+## Development
+
+Install [uv](https://docs.astral.sh/uv/) and GNU Make, then run `make install`.
+This installs managed Python 3.11 through 3.15 and the locked development tools.
+Use `make hooks` to install the optional prek Git hooks.
+
+| Command | Purpose |
+| --- | --- |
+| `make test` | Run pytest on the development interpreter. |
+| `make test ARGS="-n 2 --asyncio-mode=auto"` | Run tests in parallel with pytest-asyncio in auto mode. |
+| `make format` | Apply Ruff fixes and formatting. |
+| `make lint` | Run the prek checks and ty. |
+| `make check` | Run tox across the supported interpreters, check compatibility and coverage, lint and build. |
+| `make check-latest` | Test updated dependencies in a temporary copy, leaving the lockfile unchanged. |
+| `make build` | Create the source archive and wheel in `dist/`. |
+
+To check a single interpreter, run `uv run --locked tox run -e py3.11`.
+The full matrix combines branch coverage across all environments, including
+the minimum pytest version without pytest-asyncio and an older pytest-asyncio
+release without `loop_scope` support.
+
+### Releases
+
+Update the project version with `uv version`, update the changelog and commit
+the new version and lockfile. Run `make check` before creating a GitHub release
+with the exact package version as its tag. The release workflow verifies the
+tag, builds the distributions and publishes them to PyPI using trusted publishing.
