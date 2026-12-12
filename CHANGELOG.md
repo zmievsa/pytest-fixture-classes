@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-12)
 
 - Added `@fixture_call` for synchronous and asynchronous factories that yield a
   value and clean it up when the fixture scope ends. Existing generator methods
