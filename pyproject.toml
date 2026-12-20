@@ -69,8 +69,8 @@ show_missing = true
 exclude_also = ["@overload"]
 
 [build-system]
-requires = ["uv_build>=0.13.4,<0.14"]
-build-backend = "uv_build"
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
 
-[tool.uv.build-backend]
-module-root = ""
+[tool.hatch.build.targets.sdist]
+only-include = ["pytest_fixture_classes", "tests", "compatibility", "tox.ini"]
