@@ -61,21 +61,47 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-python-uv
       - run: uv run --locked tox run -e lint,build
-      - name: Check that the sdist includes the test suite
+      - name: Check built distributions
         run: |
           uv run --locked python - <<'PY'
           import subprocess
           import tarfile
+          import zipfile
           from pathlib import Path
 
-          expected = subprocess.check_output(
-              ["git", "ls-files", "tests", "compatibility", "tox.ini", "README.md"], text=True
-          ).splitlines()
+          expected = [
+              path
+              for path in subprocess.check_output(
+                  [
+                      "git",
+                      "ls-files",
+                      "-z",
+                      "tests",
+                      "compatibility",
+                      "tox.ini",
+                      "ty.toml",
+                      "uv.lock",
+                      "README.md",
+                      "CHANGELOG.md",
+                      "LICENSE",
+                  ],
+                  text=True,
+              ).split("\0")
+              if path
+          ]
           archive, = Path("dist").glob("*.tar.gz")
           with tarfile.open(archive) as sdist:
               files = {item.name.partition("/")[2] for item in sdist if item.isfile()}
           if missing := sorted(set(expected) - files):
               raise SystemExit(f"Missing from {archive}: {missing}")
+
+          wheel, = Path("dist").glob("*.whl")
+          with zipfile.ZipFile(wheel) as whl:
+              unexpected = sorted(
+                  name for name in whl.namelist() if name.startswith(("tests/", "compatibility/"))
+              )
+          if unexpected:
+              raise SystemExit(f"Unexpected in {wheel}: {unexpected}")
           PY
 
   CI-passed:
