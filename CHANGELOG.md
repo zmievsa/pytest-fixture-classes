@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1 (2026-12-20)
+
+- Switched the build backend from `uv_build` to Hatchling (`hatchling>=1.27`)
+  and restored the test suite, compatibility checks, and packaging metadata in
+  the source distribution (fixing [#12](https://github.com/zmievsa/pytest-fixture-classes/issues/12)).
+  Thanks to **Blake Sims ([@TRYINGTHINGSYO](https://github.com/TRYINGTHINGSYO))**
+  for implementing this in [#13](https://github.com/zmievsa/pytest-fixture-classes/pull/13).
+
 ## 2.0.0 (2026-12-12)
 
 - Python 3.11 is now the minimum supported version. The test matrix covers
